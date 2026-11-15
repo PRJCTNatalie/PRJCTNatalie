@@ -97,3 +97,20 @@ pub async fn run_deploy_local_ai(model: Option<String>) -> anyhow::Result<()> {
     println!("Stopping local AI.");
     Ok(())
 }
+
+pub async fn run_spawn(config: Config, task: String, model: Option<String>, base_url: Option<String>, api_key: Option<String>) -> anyhow::Result<()> {
+    let mut override_config = None;
+    if model.is_some() || base_url.is_some() || api_key.is_some() {
+        let mut cfg = config.clone();
+        if let Some(m) = model { cfg.model = m; }
+        if let Some(u) = base_url { cfg.base_url = u; }
+        if let Some(k) = api_key { cfg.api_key = k; }
+        override_config = Some(cfg);
+    }
+
+    // Spawn a child from a short-lived parent.
+    let parent = crate::Agent::new(config);
+    let reply = parent.spawn_subagent(&task, override_config).await?;
+    println!("{reply}");
+    Ok(())
+}

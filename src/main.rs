@@ -8,33 +8,35 @@ use prjctnatalie::{Config, cli, server};
     about = "Natalie — an AI agent, named after her maintainer."
 )]
 struct Cli {
-    /// Subcommand to run. Defaults to `chat`.
     #[command(subcommand)]
     command: Option<Commands>,
 }
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Interactive chat REPL.
     Chat,
-    /// Run the HTTP API server.
     Serve {
-        /// Host to bind to.
         #[arg(long, default_value = "127.0.0.1")]
         host: String,
-        /// Port to bind to.
         #[arg(long, default_value_t = 8080)]
         port: u16,
     },
-    /// Show detected hardware and a recommended local model.
     Hardware,
-    /// Deploy a local AI via llama.cpp (downloads a GGUF from HuggingFace).
     DeployLocalAi {
-        /// Optional model name/filename to force instead of auto-pick.
         #[arg(long)]
         model: Option<String>,
     },
-    /// Print version and exit.
+    /// Spawn a sub-agent to handle a task (delegated LLM call).
+    Spawn {
+        #[arg(long)]
+        task: String,
+        #[arg(long)]
+        model: Option<String>,
+        #[arg(long)]
+        base_url: Option<String>,
+        #[arg(long)]
+        api_key: Option<String>,
+    },
     Version,
 }
 
@@ -55,6 +57,9 @@ async fn main() -> anyhow::Result<()> {
         Commands::Serve { host, port } => server::run(config, host, port).await,
         Commands::Hardware => cli::run_hardware().await,
         Commands::DeployLocalAi { model } => cli::run_deploy_local_ai(model).await,
+        Commands::Spawn { task, model, base_url, api_key } => {
+            cli::run_spawn(config, task, model, base_url, api_key).await
+        }
         Commands::Version => {
             println!("natalie {}", env!("CARGO_PKG_VERSION"));
             Ok(())

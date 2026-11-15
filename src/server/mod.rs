@@ -62,6 +62,23 @@ struct DeployResponse {
     message: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct SpawnRequest {
+    task: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    base_url: Option<String>,
+    #[serde(default)]
+    api_key: Option<String>,
+}
+
+#[derive(Serialize)]
+struct SpawnResponse {
+    reply: String,
+    depth: usize,
+}
+
 async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
     Json(HealthResponse {
         status: "ok",
@@ -97,7 +114,6 @@ async fn deploy_local_ai(
     State(state): State<AppState>,
     Json(req): Json<DeployRequest>,
 ) -> Result<Json<DeployResponse>, (StatusCode, String)> {
-    // Already deployed?
     {
         let dep = state.local_deployment.lock().await;
         if let Some(d) = dep.as_ref() {
@@ -127,6 +143,35 @@ async fn deploy_local_ai(
     }
 }
 
+async fn spawn(
+    State(state): State<AppState>,
+    Json(req): Json<SpawnRequest>,
+) -> Result<Json<SpawnResponse>, (StatusCode, String)> {
+    let mut override_config = None;
+    if req.model.is_some() || req.base_url.is_some() || req.api_key.is_some() {
+        let mut cfg = state.config.clone();
+        if let Some(m) = req.model { cfg.model = m; }
+        if let Some(u) = req.base_url { cfg.base_url = u; }
+        if let Some(k) = req.api_key { cfg.api_key = k; }
+        override_config = Some(cfg);
+    }
+
+    // Spawn from a short-lived parent handle capturing depth.
+    let agent = state.agent.lock().await;
+    let depth = agent.depth();
+    drop(agent);
+    // Use a fresh parent agent at current depth to delegate.
+    let parent = Agent::new_with_depth(
+        state.config.clone(),
+        depth,
+        crate::agent::subagent::DEFAULT_MAX_SUBAGENT_DEPTH,
+    );
+    match parent.spawn_subagent(&req.task, override_config).await {
+        Ok(reply) => Ok(Json(SpawnResponse { reply, depth: depth + 1 })),
+        Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
+    }
+}
+
 pub async fn run(config: Config, host: String, port: u16) -> anyhow::Result<()> {
     let agent = Agent::new(config.clone());
     let state = AppState {
@@ -141,6 +186,7 @@ pub async fn run(config: Config, host: String, port: u16) -> anyhow::Result<()> 
         .route("/chat", post(chat))
         .route("/hardware", get(hardware))
         .route("/deploy-local-ai", post(deploy_local_ai))
+        .route("/spawn", post(spawn))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state);
