@@ -58,7 +58,7 @@ fn detect_ram_mb() -> Option<u64> {
     let content = std::fs::read_to_string("/proc/meminfo").ok()?;
     for line in content.lines() {
         if let Some(rest) = line.strip_prefix("MemTotal:") {
-            let kb: u64 = rest.trim().split_whitespace().next()?.parse().ok()?;
+            let kb: u64 = rest.split_whitespace().next()?.parse().ok()?;
             return Some(kb / 1024);
         }
     }
@@ -68,7 +68,10 @@ fn detect_ram_mb() -> Option<u64> {
 fn detect_gpu() -> Option<GpuInfo> {
     // NVIDIA
     if let Ok(out) = std::process::Command::new("nvidia-smi")
-        .args(["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"])
+        .args([
+            "--query-gpu=name,memory.total",
+            "--format=csv,noheader,nounits",
+        ])
         .output()
     {
         if out.status.success() {
@@ -101,7 +104,11 @@ fn detect_gpu() -> Option<GpuInfo> {
             // Attempt to extract a number.
             let vram_mb = text
                 .split_whitespace()
-                .filter_map(|t| t.trim_matches(|c: char| !c.is_ascii_digit()).parse::<u64>().ok())
+                .filter_map(|t| {
+                    t.trim_matches(|c: char| !c.is_ascii_digit())
+                        .parse::<u64>()
+                        .ok()
+                })
                 .max()
                 .unwrap_or(0);
             return Some(GpuInfo {

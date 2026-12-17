@@ -170,9 +170,15 @@ async fn spawn(
     let mut override_config = None;
     if req.model.is_some() || req.base_url.is_some() || req.api_key.is_some() {
         let mut cfg = state.config.clone();
-        if let Some(m) = req.model { cfg.model = m; }
-        if let Some(u) = req.base_url { cfg.base_url = u; }
-        if let Some(k) = req.api_key { cfg.api_key = k; }
+        if let Some(m) = req.model {
+            cfg.model = m;
+        }
+        if let Some(u) = req.base_url {
+            cfg.base_url = u;
+        }
+        if let Some(k) = req.api_key {
+            cfg.api_key = k;
+        }
         override_config = Some(cfg);
     }
 
@@ -187,7 +193,10 @@ async fn spawn(
         crate::agent::subagent::DEFAULT_MAX_SUBAGENT_DEPTH,
     );
     match parent.spawn_subagent(&req.task, override_config).await {
-        Ok(reply) => Ok(Json(SpawnResponse { reply, depth: depth + 1 })),
+        Ok(reply) => Ok(Json(SpawnResponse {
+            reply,
+            depth: depth + 1,
+        })),
         Err(e) => Err((StatusCode::INTERNAL_SERVER_ERROR, e.to_string())),
     }
 }
@@ -195,7 +204,9 @@ async fn spawn(
 async fn list_sessions(State(state): State<AppState>) -> Json<ListSessionsResponse> {
     match state.sessions.list() {
         Ok(sessions) => Json(ListSessionsResponse { sessions }),
-        Err(_) => Json(ListSessionsResponse { sessions: Vec::new() }),
+        Err(_) => Json(ListSessionsResponse {
+            sessions: Vec::new(),
+        }),
     }
 }
 
@@ -205,9 +216,9 @@ async fn save_session(
 ) -> Result<Json<SaveSessionResponse>, (StatusCode, String)> {
     let mut agent = state.agent.lock().await;
     agent.bind_session(&session_id);
-    agent.save_session().map_err(|e| {
-        (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    })?;
+    agent
+        .save_session()
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     Ok(Json(SaveSessionResponse {
         status: "saved".into(),
         session_id,

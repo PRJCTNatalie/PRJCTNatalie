@@ -82,15 +82,15 @@ impl SessionStore {
                 }
             }
         }
-        entries.sort_by(|a, b| b.0.cmp(&a.0));
+        entries.sort_by_key(|a| std::cmp::Reverse(a.0));
         Ok(entries.into_iter().map(|(_, id)| id).collect())
     }
 
     /// Load a session's messages from disk.
     pub fn load(&self, id: &str) -> Result<Session, SessionError> {
         let path = self.session_path(id);
-        let content = std::fs::read_to_string(&path)
-            .map_err(|_e| SessionError::NotFound(id.to_string()))?;
+        let content =
+            std::fs::read_to_string(&path).map_err(|_e| SessionError::NotFound(id.to_string()))?;
         let mut messages = Vec::new();
         for line in content.lines() {
             let line = line.trim();

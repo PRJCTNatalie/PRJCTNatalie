@@ -101,7 +101,10 @@ pub async fn run_hardware() -> anyhow::Result<()> {
     println!("CPU cores: {}", hw.cpu_cores);
     println!("Total RAM: {} MB", hw.total_ram_mb);
     match &hw.gpu {
-        Some(g) => println!("GPU: {} ({} MB VRAM, backend: {})", g.name, g.vram_mb, g.backend),
+        Some(g) => println!(
+            "GPU: {} ({} MB VRAM, backend: {})",
+            g.name, g.vram_mb, g.backend
+        ),
         None => println!("GPU: none detected (CPU-only)"),
     }
     println!("Model budget: {} MB", hw.model_budget_mb());
@@ -141,13 +144,25 @@ pub async fn run_deploy_local_ai(model: Option<String>) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub async fn run_spawn(config: Config, task: String, model: Option<String>, base_url: Option<String>, api_key: Option<String>) -> anyhow::Result<()> {
+pub async fn run_spawn(
+    config: Config,
+    task: String,
+    model: Option<String>,
+    base_url: Option<String>,
+    api_key: Option<String>,
+) -> anyhow::Result<()> {
     let mut override_config = None;
     if model.is_some() || base_url.is_some() || api_key.is_some() {
         let mut cfg = config.clone();
-        if let Some(m) = model { cfg.model = m; }
-        if let Some(u) = base_url { cfg.base_url = u; }
-        if let Some(k) = api_key { cfg.api_key = k; }
+        if let Some(m) = model {
+            cfg.model = m;
+        }
+        if let Some(u) = base_url {
+            cfg.base_url = u;
+        }
+        if let Some(k) = api_key {
+            cfg.api_key = k;
+        }
         override_config = Some(cfg);
     }
 

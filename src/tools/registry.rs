@@ -49,9 +49,7 @@ impl ToolRegistry {
     pub fn definitions(&self) -> Vec<ToolDefinition> {
         self.tools
             .values()
-            .map(|t| {
-                ToolDefinition::function(t.name(), t.description(), t.parameters())
-            })
+            .map(|t| ToolDefinition::function(t.name(), t.description(), t.parameters()))
             .collect()
     }
 
@@ -68,4 +66,3 @@ impl ToolRegistry {
         self.tools.keys().cloned().collect()
     }
 }
-

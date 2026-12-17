@@ -1,12 +1,12 @@
 //! Built-in tools shipped with the agent.
 
 pub mod echo;
-pub mod time;
 pub mod fs;
+pub mod time;
 
 pub use echo::EchoTool;
+pub use fs::{ListDirTool, ReadFileTool};
 pub use time::TimeTool;
-pub use fs::{ReadFileTool, ListDirTool};
 
 use crate::tools::registry::ToolRegistry;
 use std::sync::Arc;

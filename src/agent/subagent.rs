@@ -8,7 +8,7 @@ use crate::agent::{Agent, AgentError};
 use crate::config::Config;
 use crate::tools::registry::{Tool, ToolError};
 use async_trait::async_trait;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static SUBAGENT_COUNTER: AtomicU64 = AtomicU64::new(1);

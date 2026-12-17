@@ -57,9 +57,12 @@ async fn main() -> anyhow::Result<()> {
         Commands::Serve { host, port } => server::run(config, host, port).await,
         Commands::Hardware => cli::run_hardware().await,
         Commands::DeployLocalAi { model } => cli::run_deploy_local_ai(model).await,
-        Commands::Spawn { task, model, base_url, api_key } => {
-            cli::run_spawn(config, task, model, base_url, api_key).await
-        }
+        Commands::Spawn {
+            task,
+            model,
+            base_url,
+            api_key,
+        } => cli::run_spawn(config, task, model, base_url, api_key).await,
         Commands::Version => {
             println!("natalie {}", env!("CARGO_PKG_VERSION"));
             Ok(())
