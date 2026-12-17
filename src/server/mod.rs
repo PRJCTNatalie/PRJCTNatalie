@@ -4,7 +4,8 @@ use crate::agent::Agent;
 use crate::config::Config;
 use crate::hardware::HardwareInfo;
 use crate::localai::deploy;
-use axum::extract::{Json, State};
+use crate::session::SessionStore;
+use axum::extract::{Json, Path, State};
 use axum::routing::{get, post};
 use axum::{Router, http::StatusCode};
 use serde::{Deserialize, Serialize};
@@ -18,8 +19,27 @@ use tower_http::trace::TraceLayer;
 struct AppState {
     config: Config,
     agent: Arc<Mutex<Agent>>,
+    sessions: SessionStore,
     local_deployment: Arc<Mutex<Option<crate::LocalDeployment>>>,
     local_server: Arc<Mutex<Option<crate::LocalServer>>>,
+}
+
+#[derive(Serialize)]
+struct SaveSessionResponse {
+    status: String,
+    session_id: String,
+}
+
+#[derive(Serialize)]
+struct ListSessionsResponse {
+    sessions: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct LoadSessionResponse {
+    status: String,
+    session_id: String,
+    message_count: usize,
 }
 
 #[derive(Deserialize)]
@@ -172,11 +192,50 @@ async fn spawn(
     }
 }
 
+async fn list_sessions(State(state): State<AppState>) -> Json<ListSessionsResponse> {
+    match state.sessions.list() {
+        Ok(sessions) => Json(ListSessionsResponse { sessions }),
+        Err(_) => Json(ListSessionsResponse { sessions: Vec::new() }),
+    }
+}
+
+async fn save_session(
+    State(state): State<AppState>,
+    Path(session_id): Path<String>,
+) -> Result<Json<SaveSessionResponse>, (StatusCode, String)> {
+    let mut agent = state.agent.lock().await;
+    agent.bind_session(&session_id);
+    agent.save_session().map_err(|e| {
+        (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    })?;
+    Ok(Json(SaveSessionResponse {
+        status: "saved".into(),
+        session_id,
+    }))
+}
+
+async fn load_session(
+    State(state): State<AppState>,
+    Path(session_id): Path<String>,
+) -> Result<Json<LoadSessionResponse>, (StatusCode, String)> {
+    let mut agent = state.agent.lock().await;
+    agent
+        .load_session(&session_id)
+        .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))?;
+    let count = agent.messages_len();
+    Ok(Json(LoadSessionResponse {
+        status: "loaded".into(),
+        session_id,
+        message_count: count,
+    }))
+}
+
 pub async fn run(config: Config, host: String, port: u16) -> anyhow::Result<()> {
     let agent = Agent::new(config.clone());
     let state = AppState {
         config: config.clone(),
         agent: Arc::new(Mutex::new(agent)),
+        sessions: SessionStore::new(),
         local_deployment: Arc::new(Mutex::new(None)),
         local_server: Arc::new(Mutex::new(None)),
     };
@@ -187,6 +246,9 @@ pub async fn run(config: Config, host: String, port: u16) -> anyhow::Result<()> 
         .route("/hardware", get(hardware))
         .route("/deploy-local-ai", post(deploy_local_ai))
         .route("/spawn", post(spawn))
+        .route("/sessions", get(list_sessions))
+        .route("/session/{id}/save", post(save_session))
+        .route("/session/{id}/load", post(load_session))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state);

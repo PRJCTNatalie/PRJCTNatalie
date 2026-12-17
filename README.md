@@ -53,6 +53,16 @@ natalie deploy-local-ai --model "Llama 3.1 8B (Q4_K_M)"
 
 # Spawn a sub-agent for a delegated task
 natalie spawn --task "summarize this file" --model gpt-4o-mini
+
+# Session persistence
+natalie /save mysession   # persist current conversation
+natalie /load mysession   # restore a saved conversation
+natalie /sessions         # list saved sessions
+
+# HTTP
+GET  /sessions                            # list saved sessions
+POST /session/{id}/save                   # save current conversation
+POST /session/{id}/load                   # restore a saved conversation
 ```
 
 ## Built-in tools
@@ -90,6 +100,17 @@ Parent agents can spawn child agents, each with an independent config/history.
 - HTTP: `POST /spawn`
 - Both end-users and sub-agents can bring-your-own backend or deploy local AI.
 
+## Persistence & sessions
+
+Conversation history can be persisted to disk as JSONL under
+`~/.local/share/natalie/sessions/<id>.jsonl` (overridable via
+`NATALIE_SESSIONS_DIR`).
+
+- CLI: `/save <id>`, `/load <id>`, `/sessions`.
+- HTTP: `GET /sessions`, `POST /session/{id}/save`, `POST /session/{id}/load`.
+- An agent bound to a session auto-saves after every turn; `Agent::new_with_session`
+  loads an existing session or starts a fresh one.
+
 ## Layout
 
 ```
@@ -108,4 +129,4 @@ src/
 
 ## Status
 
-Foundation + hardware detection + local AI deploy + sub-agent orchestration are wired and build cleanly. No API key is bundled; set `OPENAI_API_KEY` to use.
+Foundation + hardware detection + local AI deploy + sub-agent orchestration + persistence & sessions are wired and build cleanly. No API key is bundled; set `OPENAI_API_KEY` to use.

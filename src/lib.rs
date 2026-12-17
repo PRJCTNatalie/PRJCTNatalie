@@ -9,6 +9,7 @@ pub mod config;
 pub mod hardware;
 pub mod localai;
 pub mod llm;
+pub mod session;
 pub mod tools;
 
 pub mod cli;
@@ -19,4 +20,5 @@ pub use config::Config;
 pub use hardware::HardwareInfo;
 pub use localai::{LocalDeployment, LocalServer, deploy};
 pub use llm::client::OpenAiClient;
+pub use session::SessionStore;
 pub use tools::registry::ToolRegistry;

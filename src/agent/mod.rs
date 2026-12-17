@@ -5,6 +5,7 @@ pub mod subagent;
 use crate::config::Config;
 use crate::llm::client::OpenAiClient;
 use crate::llm::types::{ChatRequest, Message};
+use crate::session::{Session, SessionStore};
 use crate::tools::builtin;
 use crate::tools::registry::ToolRegistry;
 use std::sync::Arc;
@@ -21,6 +22,8 @@ pub enum AgentError {
     TooManyToolRounds(usize),
     #[error("sub-agent depth exceeded: depth {depth} >= max {max}")]
     SubAgentDepthExceeded { depth: usize, max: usize },
+    #[error("session error: {0}")]
+    Session(#[from] crate::session::SessionError),
 }
 
 /// The Natalie agent.
@@ -32,6 +35,8 @@ pub struct Agent {
     max_tool_rounds: usize,
     depth: usize,
     max_subagent_depth: usize,
+    session_store: Option<SessionStore>,
+    session_id: Option<String>,
 }
 
 impl Agent {
@@ -61,9 +66,49 @@ impl Agent {
             max_tool_rounds: 10,
             depth,
             max_subagent_depth,
+            session_store: None,
+            session_id: None,
         };
         agent.messages.push(Message::system(agent.config.system_prompt.clone()));
         agent
+    }
+
+    /// Create an agent bound to a persisted session. On construction, the
+    /// session is loaded from disk if it exists; otherwise a fresh session is
+    /// started. Every turn is auto-saved.
+    pub fn new_with_session(
+        config: Config,
+        session_id: impl Into<String>,
+        store: SessionStore,
+    ) -> Result<Self, AgentError> {
+        let session_id = session_id.into();
+        let mut agent = Self::new_with_depth(
+            config.clone(),
+            0,
+            subagent::DEFAULT_MAX_SUBAGENT_DEPTH,
+        );
+        agent.session_store = Some(store);
+        agent.session_id = Some(session_id.clone());
+
+        match agent.session_store.as_ref().unwrap().load(&session_id) {
+            Ok(session) => {
+                agent.messages = session.messages;
+                // Ensure the system prompt is present.
+                if agent.messages.is_empty()
+                    || agent.messages[0].role != "system"
+                {
+                    agent.messages.insert(
+                        0,
+                        Message::system(agent.config.system_prompt.clone()),
+                    );
+                }
+            }
+            Err(crate::session::SessionError::NotFound(_)) => {
+                // Fresh session; system prompt already added by new_with_depth.
+            }
+            Err(e) => return Err(e.into()),
+        }
+        Ok(agent)
     }
 
     /// Access the underlying tool registry (e.g. to add custom tools).
@@ -77,6 +122,23 @@ impl Agent {
 
     pub fn max_subagent_depth(&self) -> usize {
         self.max_subagent_depth
+    }
+
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
+    }
+
+    pub fn messages_len(&self) -> usize {
+        self.messages.len()
+    }
+
+    /// Bind this agent to a session id for auto-save. If not already bound to
+    /// a store, a default store is created.
+    pub fn bind_session(&mut self, session_id: impl Into<String>) {
+        if self.session_store.is_none() {
+            self.session_store = Some(SessionStore::new());
+        }
+        self.session_id = Some(session_id.into());
     }
 
     /// Spawn a child agent to handle `task`, optionally with an overridden config.
@@ -96,6 +158,36 @@ impl Agent {
         .await
     }
 
+    /// Persist the current conversation to the bound session (if any).
+    pub fn save_session(&mut self) -> Result<(), AgentError> {
+        let (Some(store), Some(id)) = (&self.session_store, &self.session_id) else {
+            return Ok(());
+        };
+        let session = Session {
+            id: id.clone(),
+            messages: self.messages.clone(),
+        };
+        store.save(&session)?;
+        Ok(())
+    }
+
+    /// Load a different session into this agent, replacing current history.
+    pub fn load_session(&mut self, session_id: &str) -> Result<(), AgentError> {
+        let store = self
+            .session_store
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| AgentError::Session(crate::session::SessionError::NotFound(session_id.to_string())))?;
+        let session = store.load(session_id)?;
+        self.messages = session.messages;
+        if self.messages.is_empty() || self.messages[0].role != "system" {
+            self.messages
+                .insert(0, Message::system(self.config.system_prompt.clone()));
+        }
+        self.session_id = Some(session_id.to_string());
+        Ok(())
+    }
+
     /// Reset conversation history, keeping the system prompt.
     pub fn reset(&mut self) {
         self.messages.clear();
@@ -106,7 +198,8 @@ impl Agent {
     pub async fn chat(&mut self, user_input: &str) -> Result<String, AgentError> {
         self.messages.push(Message::user(user_input));
 
-        for round in 0..self.max_tool_rounds {
+        let mut reply: Option<String> = None;
+        for _round in 0..self.max_tool_rounds {
             let request = ChatRequest {
                 model: self.config.model.clone(),
                 messages: self.messages.clone(),
@@ -125,7 +218,8 @@ impl Agent {
                 if calls.is_empty() {
                     let content = msg.content.clone().unwrap_or_default();
                     self.messages.push(Message::assistant(content.clone()));
-                    return Ok(content);
+                    reply = Some(content);
+                    break;
                 }
                 self.messages.push(Message::assistant_tool_calls(calls.clone()));
 
@@ -140,15 +234,20 @@ impl Agent {
                     self.messages
                         .push(Message::tool(call.id.clone(), call.function.name.clone(), result));
                 }
-                let _ = round;
                 continue;
             }
 
             let content = msg.content.clone().unwrap_or_default();
             self.messages.push(Message::assistant(content.clone()));
-            return Ok(content);
+            reply = Some(content);
+            break;
         }
 
-        Err(AgentError::TooManyToolRounds(self.max_tool_rounds))
+        let reply = reply.ok_or(AgentError::TooManyToolRounds(self.max_tool_rounds))?;
+
+        // Auto-save the session after each turn (if bound to one).
+        self.save_session()?;
+
+        Ok(reply)
     }
 }
