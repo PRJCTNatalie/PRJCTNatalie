@@ -42,6 +42,7 @@ natalie serve --host 127.0.0.1 --port 8080
 # GET  /health
 # GET  /hardware
 # POST /deploy-local-ai  {}  -> deploys a local llama.cpp model
+# POST /spawn  {"task":"...","model":"...","base_url":"..."} -> sub-agent reply
 
 # Detect hardware + recommended model
 natalie hardware
@@ -49,6 +50,9 @@ natalie hardware
 # Deploy a local AI (downloads a GGUF from HuggingFace, runs llama-server)
 natalie deploy-local-ai
 natalie deploy-local-ai --model "Llama 3.1 8B (Q4_K_M)"
+
+# Spawn a sub-agent for a delegated task
+natalie spawn --task "summarize this file" --model gpt-4o-mini
 ```
 
 ## Built-in tools
@@ -57,6 +61,8 @@ natalie deploy-local-ai --model "Llama 3.1 8B (Q4_K_M)"
 - `current_time` — UTC timestamp.
 - `read_file` — read a UTF-8 file.
 - `list_dir` — list directory entries.
+- `spawn_subagent` — delegate a task to a child agent (with optional backend override).
+- `subagent_info` — report current depth/limits.
 
 ## Local AI ("Deploy local AI")
 
@@ -73,6 +79,17 @@ End-users (and spawned sub-agents) have two choices:
 Requires `llama-server` (llama.cpp) on `PATH`. If it is missing the command
 fails with install guidance rather than silently breaking.
 
+## Sub-agent orchestration
+
+Parent agents can spawn child agents, each with an independent config/history.
+
+- Programmatically: `Agent::spawn_subagent(task, override_config)`.
+- LLM-driven: the `spawn_subagent` tool lets the model delegate work.
+- Depth is bounded (`DEFAULT_MAX_SUBAGENT_DEPTH = 2`); exceeding it returns an error.
+- CLI: `natalie spawn --task ... [--model ... --base-url ... --api-key ...]`
+- HTTP: `POST /spawn`
+- Both end-users and sub-agents can bring-your-own backend or deploy local AI.
+
 ## Layout
 
 ```
@@ -82,12 +99,13 @@ src/
   config/        # env-based configuration
   llm/           # OpenAI-compatible client + wire types
   tools/         # tool trait, registry, built-ins
-  agent/         # agent loop with tool execution
-  cli/           # REPL
+  agent/         # agent loop + sub-agent orchestration
+  hardware/      # CPU/RAM/GPU detection
+  localai/       # GGUF catalog + llama-server deploy
+  cli/           # REPL + hardware + spawn
   server/        # axum HTTP API
 ```
 
 ## Status
 
-Foundation scaffold. Agent loop, tool execution, CLI, and HTTP API are wired
-and build cleanly. No API key is bundled; set `OPENAI_API_KEY` to use.
+Foundation + hardware detection + local AI deploy + sub-agent orchestration are wired and build cleanly. No API key is bundled; set `OPENAI_API_KEY` to use.

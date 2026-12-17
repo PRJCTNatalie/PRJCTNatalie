@@ -1,10 +1,13 @@
 //! The agent loop: drives the model, executes tool calls, accumulates history.
 
+pub mod subagent;
+
 use crate::config::Config;
 use crate::llm::client::OpenAiClient;
 use crate::llm::types::{ChatRequest, Message};
 use crate::tools::builtin;
 use crate::tools::registry::ToolRegistry;
+use std::sync::Arc;
 use thiserror::Error;
 
 /// Errors from the agent loop.
@@ -16,6 +19,8 @@ pub enum AgentError {
     NoResponse,
     #[error("exceeded maximum tool rounds ({0})")]
     TooManyToolRounds(usize),
+    #[error("sub-agent depth exceeded: depth {depth} >= max {max}")]
+    SubAgentDepthExceeded { depth: usize, max: usize },
 }
 
 /// The Natalie agent.
@@ -25,19 +30,37 @@ pub struct Agent {
     tools: ToolRegistry,
     messages: Vec<Message>,
     max_tool_rounds: usize,
+    depth: usize,
+    max_subagent_depth: usize,
 }
 
 impl Agent {
     pub fn new(config: Config) -> Self {
+        Self::new_with_depth(config, 0, subagent::DEFAULT_MAX_SUBAGENT_DEPTH)
+    }
+
+    pub fn new_with_depth(config: Config, depth: usize, max_subagent_depth: usize) -> Self {
         let mut tools = ToolRegistry::new();
         builtin::register_all(&mut tools);
+        // Sub-agent orchestration tools (bounded by depth).
+        tools.register(Arc::new(subagent::SpawnSubAgentTool::new(
+            config.clone(),
+            depth,
+            max_subagent_depth,
+        )));
+        tools.register(Arc::new(subagent::SubAgentInfoTool::new(
+            depth,
+            max_subagent_depth,
+        )));
         let client = OpenAiClient::new(config.base_url.clone(), config.api_key.clone());
         let mut agent = Self {
-            config,
+            config: config.clone(),
             client,
             tools,
             messages: Vec::new(),
             max_tool_rounds: 10,
+            depth,
+            max_subagent_depth,
         };
         agent.messages.push(Message::system(agent.config.system_prompt.clone()));
         agent
@@ -46,6 +69,31 @@ impl Agent {
     /// Access the underlying tool registry (e.g. to add custom tools).
     pub fn tools(&mut self) -> &mut ToolRegistry {
         &mut self.tools
+    }
+
+    pub fn depth(&self) -> usize {
+        self.depth
+    }
+
+    pub fn max_subagent_depth(&self) -> usize {
+        self.max_subagent_depth
+    }
+
+    /// Spawn a child agent to handle `task`, optionally with an overridden config.
+    /// The child's depth is `self.depth + 1`; fails if max depth is exceeded.
+    pub async fn spawn_subagent(
+        &self,
+        task: &str,
+        override_config: Option<Config>,
+    ) -> Result<String, AgentError> {
+        subagent::spawn_subagent(
+            self.depth,
+            &self.config,
+            self.max_subagent_depth,
+            task,
+            override_config,
+        )
+        .await
     }
 
     /// Reset conversation history, keeping the system prompt.
@@ -75,12 +123,10 @@ impl Agent {
 
             if let Some(calls) = msg.tool_calls.clone() {
                 if calls.is_empty() {
-                    // Treat as final.
                     let content = msg.content.clone().unwrap_or_default();
                     self.messages.push(Message::assistant(content.clone()));
                     return Ok(content);
                 }
-                // Record assistant message carrying tool_calls.
                 self.messages.push(Message::assistant_tool_calls(calls.clone()));
 
                 for call in calls {
@@ -94,7 +140,6 @@ impl Agent {
                     self.messages
                         .push(Message::tool(call.id.clone(), call.function.name.clone(), result));
                 }
-                // Continue loop for next model turn.
                 let _ = round;
                 continue;
             }
