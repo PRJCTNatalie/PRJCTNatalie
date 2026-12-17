@@ -1,0 +1,1 @@
+Adds CI/CD pipeline via GitHub Actions: build (debug+release), test, clippy -D warnings, fmt --check on push/PR to main. Caches cargo registry/target by Cargo.lock hash. Fixed pre-existing clippy warnings and reformatted all files. Verified locally: all checks pass.
