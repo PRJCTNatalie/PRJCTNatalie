@@ -69,7 +69,9 @@ impl Agent {
             session_store: None,
             session_id: None,
         };
-        agent.messages.push(Message::system(agent.config.system_prompt.clone()));
+        agent
+            .messages
+            .push(Message::system(agent.config.system_prompt.clone()));
         agent
     }
 
@@ -82,11 +84,8 @@ impl Agent {
         store: SessionStore,
     ) -> Result<Self, AgentError> {
         let session_id = session_id.into();
-        let mut agent = Self::new_with_depth(
-            config.clone(),
-            0,
-            subagent::DEFAULT_MAX_SUBAGENT_DEPTH,
-        );
+        let mut agent =
+            Self::new_with_depth(config.clone(), 0, subagent::DEFAULT_MAX_SUBAGENT_DEPTH);
         agent.session_store = Some(store);
         agent.session_id = Some(session_id.clone());
 
@@ -94,13 +93,10 @@ impl Agent {
             Ok(session) => {
                 agent.messages = session.messages;
                 // Ensure the system prompt is present.
-                if agent.messages.is_empty()
-                    || agent.messages[0].role != "system"
-                {
-                    agent.messages.insert(
-                        0,
-                        Message::system(agent.config.system_prompt.clone()),
-                    );
+                if agent.messages.is_empty() || agent.messages[0].role != "system" {
+                    agent
+                        .messages
+                        .insert(0, Message::system(agent.config.system_prompt.clone()));
                 }
             }
             Err(crate::session::SessionError::NotFound(_)) => {
@@ -173,11 +169,11 @@ impl Agent {
 
     /// Load a different session into this agent, replacing current history.
     pub fn load_session(&mut self, session_id: &str) -> Result<(), AgentError> {
-        let store = self
-            .session_store
-            .as_ref()
-            .cloned()
-            .ok_or_else(|| AgentError::Session(crate::session::SessionError::NotFound(session_id.to_string())))?;
+        let store = self.session_store.as_ref().cloned().ok_or_else(|| {
+            AgentError::Session(crate::session::SessionError::NotFound(
+                session_id.to_string(),
+            ))
+        })?;
         let session = store.load(session_id)?;
         self.messages = session.messages;
         if self.messages.is_empty() || self.messages[0].role != "system" {
@@ -191,7 +187,8 @@ impl Agent {
     /// Reset conversation history, keeping the system prompt.
     pub fn reset(&mut self) {
         self.messages.clear();
-        self.messages.push(Message::system(self.config.system_prompt.clone()));
+        self.messages
+            .push(Message::system(self.config.system_prompt.clone()));
     }
 
     /// Send one user turn and return the final assistant reply.
@@ -211,7 +208,11 @@ impl Agent {
             };
 
             let response = self.client.chat(request).await?;
-            let choice = response.choices.into_iter().next().ok_or(AgentError::NoResponse)?;
+            let choice = response
+                .choices
+                .into_iter()
+                .next()
+                .ok_or(AgentError::NoResponse)?;
             let msg = choice.message;
 
             if let Some(calls) = msg.tool_calls.clone() {
@@ -221,18 +222,22 @@ impl Agent {
                     reply = Some(content);
                     break;
                 }
-                self.messages.push(Message::assistant_tool_calls(calls.clone()));
+                self.messages
+                    .push(Message::assistant_tool_calls(calls.clone()));
 
                 for call in calls {
-                    let args: serde_json::Value =
-                        serde_json::from_str(&call.function.arguments).unwrap_or(serde_json::json!({}));
+                    let args: serde_json::Value = serde_json::from_str(&call.function.arguments)
+                        .unwrap_or(serde_json::json!({}));
                     tracing::debug!(tool = %call.function.name, "executing tool");
                     let result = match self.tools.call(&call.function.name, args).await {
                         Ok(r) => r,
                         Err(e) => format!("tool error: {e}"),
                     };
-                    self.messages
-                        .push(Message::tool(call.id.clone(), call.function.name.clone(), result));
+                    self.messages.push(Message::tool(
+                        call.id.clone(),
+                        call.function.name.clone(),
+                        result,
+                    ));
                 }
                 continue;
             }

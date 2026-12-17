@@ -47,13 +47,12 @@ impl Drop for LocalServer {
 
 /// Default directory for downloaded models.
 pub fn models_dir() -> PathBuf {
-    let base = std::env::var("NATALIE_MODELS_DIR")
+    std::env::var("NATALIE_MODELS_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| {
             let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
             PathBuf::from(home).join(".local/share/natalie/models")
-        });
-    base
+        })
 }
 
 /// Download a model if not already present. Returns the local path.
@@ -74,7 +73,7 @@ pub async fn download_model(spec: &ModelSpec, dest_dir: &Path) -> Result<PathBuf
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(3600))
         .build()
-        .map_err(|e| DeployError::Http(e))?;
+        .map_err(DeployError::Http)?;
 
     let resp = client.get(&url).send().await?;
     if !resp.status().is_success() {
@@ -97,7 +96,13 @@ pub async fn download_model(spec: &ModelSpec, dest_dir: &Path) -> Result<PathBuf
         if last_report.elapsed().as_secs() >= 2 {
             if let Some(t) = total {
                 let pct = (downloaded as f64 / t as f64 * 100.0) as u64;
-                eprintln!("downloading {} … {}% ({} / {} MB)", spec.name, pct, downloaded / 1_048_576, t / 1_048_576);
+                eprintln!(
+                    "downloading {} … {}% ({} / {} MB)",
+                    spec.name,
+                    pct,
+                    downloaded / 1_048_576,
+                    t / 1_048_576
+                );
             } else {
                 eprintln!("downloaded {} MB", downloaded / 1_048_576);
             }
@@ -108,7 +113,6 @@ pub async fn download_model(spec: &ModelSpec, dest_dir: &Path) -> Result<PathBuf
     eprintln!("download complete: {}", target.display());
     Ok(target)
 }
-
 
 fn path_lookup(name: &str) -> Option<PathBuf> {
     let path_var = std::env::var_os("PATH")?;
@@ -142,7 +146,9 @@ pub fn find_llama_server() -> Option<PathBuf> {
 }
 
 /// Deploy: detect hardware, recommend, download, launch. Returns deployment info.
-pub async fn deploy(preferred: Option<&str>) -> Result<(LocalDeployment, LocalServer), DeployError> {
+pub async fn deploy(
+    preferred: Option<&str>,
+) -> Result<(LocalDeployment, LocalServer), DeployError> {
     let hw = HardwareInfo::detect();
     tracing::info!(?hw, "detected hardware");
 
@@ -186,7 +192,7 @@ pub async fn deploy(preferred: Option<&str>) -> Result<(LocalDeployment, LocalSe
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(5))
         .build()
-        .map_err(|e| DeployError::Http(e))?;
+        .map_err(DeployError::Http)?;
     let url = format!("http://127.0.0.1:{port}");
     let health = format!("{url}/health");
     let start = std::time::Instant::now();
@@ -202,13 +208,10 @@ pub async fn deploy(preferred: Option<&str>) -> Result<(LocalDeployment, LocalSe
             }
         }
         // Check process liveness.
-        match child.try_wait() {
-            Ok(Some(status)) => {
-                return Err(DeployError::StartFailed(format!(
-                    "llama-server exited early: {status}"
-                )));
-            }
-            _ => {}
+        if let Ok(Some(status)) = child.try_wait() {
+            return Err(DeployError::StartFailed(format!(
+                "llama-server exited early: {status}"
+            )));
         }
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
