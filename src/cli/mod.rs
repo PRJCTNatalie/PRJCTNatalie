@@ -2,6 +2,7 @@
 
 use crate::agent::Agent;
 use crate::config::Config;
+use crate::session::SessionStore;
 use std::io::{self, BufRead, Write};
 
 pub async fn run_chat(config: Config) -> anyhow::Result<()> {
@@ -12,9 +13,11 @@ pub async fn run_chat(config: Config) -> anyhow::Result<()> {
         );
     }
 
+    let store = SessionStore::new();
     let mut agent = Agent::new(config);
     println!("Natalie agent. Type a message and press Enter.");
-    println!("Commands: /reset (clear history), /tools (list tools), /exit (quit).");
+    println!("Commands: /reset (clear history), /tools (list tools), /save <id> (persist),");
+    println!("  /load <id> (restore), /sessions (list saved), /exit (quit).");
 
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -40,6 +43,46 @@ pub async fn run_chat(config: Config) -> anyhow::Result<()> {
         }
         if trimmed == "/tools" {
             println!("{}", agent.tools().names().join(", "));
+            continue;
+        }
+        if trimmed == "/sessions" {
+            match store.list() {
+                Ok(ids) => {
+                    if ids.is_empty() {
+                        println!("(no saved sessions)");
+                    } else {
+                        for id in ids {
+                            println!("  {id}");
+                        }
+                    }
+                }
+                Err(e) => eprintln!("error listing sessions: {e}"),
+            }
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("/save ") {
+            let id = rest.trim();
+            if id.is_empty() {
+                println!("usage: /save <session-id>");
+            } else {
+                agent.bind_session(id.to_string());
+                if let Err(e) = agent.save_session() {
+                    eprintln!("error saving session: {e}");
+                } else {
+                    println!("session saved as '{id}'");
+                }
+            }
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("/load ") {
+            let id = rest.trim();
+            if id.is_empty() {
+                println!("usage: /load <session-id>");
+            } else if let Err(e) = agent.load_session(id) {
+                eprintln!("error loading session: {e}");
+            } else {
+                println!("session '{id}' loaded");
+            }
             continue;
         }
 
