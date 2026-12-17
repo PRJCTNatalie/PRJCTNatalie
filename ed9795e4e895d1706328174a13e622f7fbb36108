@@ -1,0 +1,1 @@
+Adds session persistence so conversations survive restarts: JSONL session store under ~/.local/share/natalie/sessions, Agent::new_with_session with per-turn auto-save, CLI /save/load/sessions, HTTP GET /sessions + POST /session/{id}/{save,load}. Build clean + tests pass; endpoints exercised on build server.
